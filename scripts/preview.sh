@@ -33,7 +33,7 @@ cmd_create() {
   local image="${2:-$DEFAULT_IMAGE}"
 
   echo "Creating preview pr-$pr from image $image"
-  sed -e "s/PR_NUMBER/$pr/g" -e "s|IMAGE|$image|g" "$TEMPLATE" \
+  sed -e "s/PR_NUMBER/$pr/g" -e "s|IMAGE|$image|g" -e "s/DOMAIN/$DOMAIN/g" "$TEMPLATE" \
     | kubectl apply -f -
 
   kubectl rollout status "deployment/app" -n "pr-$pr" --timeout=120s

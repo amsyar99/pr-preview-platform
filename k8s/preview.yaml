@@ -1,7 +1,7 @@
 # One PR preview = one namespace containing these resources.
-# Replace PR_NUMBER and IMAGE before applying (a script will do this later).
+# Replace PR_NUMBER, IMAGE, and DOMAIN before applying (scripts/preview.sh does this).
 #
-# Example: PR_NUMBER=42 -> namespace "pr-42", host "pr-42.localtest.me"
+# Example: PR_NUMBER=42 DOMAIN=localtest.me -> namespace "pr-42", host "pr-42.localtest.me"
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -86,7 +86,7 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: pr-PR_NUMBER.localtest.me
+    - host: pr-PR_NUMBER.DOMAIN
       http:
         paths:
           - path: /

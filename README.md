@@ -12,7 +12,7 @@ Every pull request gets its own live copy of the app, on Kubernetes, with its ow
 - [x] Script to create, list, and delete previews by PR number (`scripts/preview.sh`)
 - [x] Control API with `POST /previews`, `GET /previews`, `DELETE /previews/:id` (`api/server.py`)
 - [x] Single-page UI that lists and creates previews (`api/index.html`)
-- [ ] GitHub Actions workflow: build image on PR open, deploy, tear down on close
+- [x] GitHub Actions workflow: build image on PR open, deploy, tear down on close (`.github/workflows/preview.yml`)
 - [ ] Helm chart in place of raw manifests
 - [ ] Public hosting (see the notes below)
 
@@ -87,6 +87,17 @@ PR closed
 ```
 
 Each preview is one namespace, so deleting the namespace removes everything in it. The ResourceQuota caps how much one preview can use.
+
+## GitHub Actions setup
+
+The workflow needs two settings in the repo:
+
+- Secret `KUBECONFIG_B64`: `base64 < kubeconfig` for the target cluster.
+- Variable `PREVIEW_DOMAIN`: a wildcard DNS name pointing at the cluster's ingress, e.g. `previews.example.com`.
+
+Images are pushed to GHCR as `ghcr.io/<owner>/<repo>/sample-app:pr-<n>-<sha>`. The cluster must be able to pull them; a private package needs an image pull secret, which the workflow does not create yet.
+
+Fork PRs are skipped. The workflow has not been run against a real cluster yet.
 
 ## Notes on going public
 

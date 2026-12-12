@@ -1,0 +1,91 @@
+# Deploys a preview for every PR from this repo, and removes it when the PR closes.
+#
+# Required repository secrets:
+#   KUBECONFIG_B64  base64 of a kubeconfig for the target cluster
+# Required repository variables:
+#   PREVIEW_DOMAIN  wildcard DNS domain pointing at the cluster ingress, e.g. previews.example.com
+#
+# Fork PRs are skipped: they must not run code on the cluster or read its secrets.
+name: preview
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      PREVIEW_DOMAIN: ${{ vars.PREVIEW_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        id: image
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/sample-app"
+          tag="pr-${PR}-${GITHUB_SHA::12}"
+          docker build -t "$repo:$tag" sample-app
+          docker push "$repo:$tag"
+          echo "ref=$repo:$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure cluster access
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Deploy preview
+        run: scripts/preview.sh create "$PR" "${{ steps.image.outputs.ref }}"
+
+      - name: Comment preview URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
+            --body "Preview ready: http://pr-${PR}.${PREVIEW_DOMAIN}/"
+
+  teardown:
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      PREVIEW_DOMAIN: ${{ vars.PREVIEW_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure cluster access
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Delete preview
+        run: scripts/preview.sh delete "$PR"
