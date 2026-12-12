@@ -1,0 +1,98 @@
+# One PR preview = one namespace containing these resources.
+# Replace PR_NUMBER and IMAGE before applying (a script will do this later).
+#
+# Example: PR_NUMBER=42 -> namespace "pr-42", host "pr-42.localtest.me"
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pr-PR_NUMBER
+  labels:
+    preview: "true"
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: preview-quota
+  namespace: pr-PR_NUMBER
+spec:
+  hard:
+    pods: "2"
+    requests.cpu: "250m"
+    requests.memory: 256Mi
+    limits.cpu: "500m"
+    limits.memory: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  namespace: pr-PR_NUMBER
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: app
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      containers:
+        - name: app
+          image: IMAGE
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PREVIEW_NAME
+              value: "pr-PR_NUMBER"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+  namespace: pr-PR_NUMBER
+spec:
+  selector:
+    app: app
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  namespace: pr-PR_NUMBER
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: pr-PR_NUMBER.localtest.me
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app
+                port:
+                  number: 80

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PR Previews</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #222; }
+    h1 { font-size: 1.5rem; }
+    form { display: flex; gap: 8px; margin-bottom: 24px; }
+    input { flex: 1; padding: 8px; font-size: 1rem; border: 1px solid #bbb; border-radius: 6px; }
+    button { padding: 8px 14px; font-size: 0.95rem; border: 0; border-radius: 6px; cursor: pointer; background: #1f6feb; color: white; }
+    button.danger { background: #cf222e; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eee; }
+    .status { min-height: 1.2em; margin: 8px 0; color: #555; }
+    .error { color: #cf222e; }
+    .empty { color: #777; padding: 16px 0; }
+  </style>
+</head>
+<body>
+  <h1>PR Previews</h1>
+
+  <form id="create-form">
+    <input id="pr-input" type="number" min="1" placeholder="PR number, e.g. 44" required>
+    <button type="submit" id="create-btn">Create preview</button>
+  </form>
+  <div class="status" id="status"></div>
+
+  <table>
+    <thead><tr><th>PR</th><th>URL</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden>No previews running.</div>
+
+  <script>
+    const rows = document.getElementById("rows");
+    const empty = document.getElementById("empty");
+    const status = document.getElementById("status");
+    const createBtn = document.getElementById("create-btn");
+
+    function setStatus(message, isError = false) {
+      status.textContent = message;
+      status.className = "status" + (isError ? " error" : "");
+    }
+
+    async function loadPreviews() {
+      const res = await fetch("/previews");
+      const data = await res.json();
+      if (!res.ok) { setStatus(data.error, true); return; }
+      rows.innerHTML = "";
+      empty.hidden = data.previews.length > 0;
+      for (const p of data.previews) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>#${p.pr}</td><td><a href="${p.url}" target="_blank">${p.url}</a></td><td></td>`;
+        const btn = document.createElement("button");
+        btn.className = "danger";
+        btn.textContent = "Delete";
+        btn.onclick = () => deletePreview(p.pr, btn);
+        tr.lastElementChild.appendChild(btn);
+        rows.appendChild(tr);
+      }
+    }
+
+    async function createPreview(event) {
+      event.preventDefault();
+      const pr = document.getElementById("pr-input").value.trim();
+      createBtn.disabled = true;
+      setStatus(`Creating preview for PR #${pr}… this can take up to a minute.`);
+      try {
+        const res = await fetch("/previews", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pr }),
+        });
+        const data = await res.json();
+        if (!res.ok) { setStatus(data.error + (data.output ? ": " + data.output : ""), true); return; }
+        setStatus(`Ready: ${data.url}`);
+        document.getElementById("pr-input").value = "";
+        await loadPreviews();
+      } finally {
+        createBtn.disabled = false;
+      }
+    }
+
+    async function deletePreview(pr, btn) {
+      btn.disabled = true;
+      setStatus(`Deleting preview #${pr}…`);
+      const res = await fetch(`/previews/${pr}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) { setStatus(data.error, true); btn.disabled = false; return; }
+      setStatus(`Deleted preview #${pr}`);
+      await loadPreviews();
+    }
+
+    document.getElementById("create-form").addEventListener("submit", createPreview);
+    loadPreviews();
+  </script>
+</body>
+</html>
